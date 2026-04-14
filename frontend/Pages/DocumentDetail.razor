@@ -1,0 +1,101 @@
+@page "/documents/{DocumentId:int}"
+@using frontend.Models
+@using frontend.Services
+@inject DocumentService DocumentService
+@inject NavigationManager NavigationManager
+
+<PageTitle>Document Detail</PageTitle>
+
+<h3>Document Detail</h3>
+
+@if (isLoading)
+{
+    <p>Loading...</p>
+}
+else if (loadError != null)
+{
+    <div class="alert alert-danger">@loadError</div>
+}
+else if (documentMetadata == null)
+{
+    <div class="alert alert-warning">Document not found.</div>
+}
+else
+{
+    <div class="card mb-4">
+        <div class="card-header">
+            <strong>@documentMetadata.Title</strong>
+        </div>
+        <div class="card-body">
+            <dl class="row">
+                <dt class="col-sm-3">Document ID</dt>
+                <dd class="col-sm-9">@documentMetadata.Id</dd>
+
+                <dt class="col-sm-3">Description</dt>
+                <dd class="col-sm-9">@documentMetadata.Description</dd>
+
+                <dt class="col-sm-3">Uploaded By</dt>
+                <dd class="col-sm-9">@documentMetadata.UploadedBy</dd>
+
+                <dt class="col-sm-3">Created At</dt>
+                <dd class="col-sm-9">@documentMetadata.CreatedAt.ToString("g")</dd>
+            </dl>
+        </div>
+    </div>
+
+    <h5>Version History</h5>
+    @if (versionHistory == null || versionHistory.Count == 0)
+    {
+        <p>No versions found.</p>
+    }
+    else
+    {
+        <table class="table table-striped">
+            <thead>
+                <tr>
+                    <th>Version</th>
+                    <th>Uploaded At</th>
+                    <th>Uploaded By</th>
+                    <th>Notes</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var version in versionHistory)
+                {
+                    <tr>
+                        <td>@version.VersionNumber</td>
+                        <td>@version.UploadedAt.ToString("g")</td>
+                        <td>@version.UploadedBy</td>
+                        <td>@version.Notes</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    [Parameter]
+    public int DocumentId { get; set; }
+
+    private DocumentMetadata? documentMetadata;
+    private List<DocumentVersionInfo>? versionHistory;
+    private bool isLoading = true;
+    private string? loadError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        isLoading = true;
+        loadError = null;
+        try
+        {
+            documentMetadata = await DocumentService.GetDocumentMetadataAsync(DocumentId);
+            versionHistory = await DocumentService.GetDocumentVersionHistoryAsync(DocumentId);
+        }
+        catch (Exception ex)
+        {
+            loadError = $"Failed to load document details: {ex.Message}";
+        }
+        isLoading = false;
+    }
+}

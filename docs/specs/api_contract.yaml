@@ -1,0 +1,269 @@
+# API_CONTRACT.md
+
+---
+
+## Authentication
+
+### POST /api/auth/login
+
+| Field      | Type   | Required |
+|------------|--------|----------|
+| Username   | string | Yes      |
+| Password   | string | Yes      |
+
+**Request Body:**  
+`application/json`  
+Schema:  
+```json
+{
+  "Username": "string",
+  "Password": "string"
+}
+```
+
+**Response:**  
+`application/json`  
+Schema:  
+```json
+{
+  "UserId": "string",
+  "Username": "string",
+  "RequiresMfa": true
+}
+```
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** No
+
+---
+
+### POST /api/auth/mfa-verify
+
+| Field    | Type   | Required |
+|----------|--------|----------|
+| UserId   | string | Yes      |
+| MfaCode  | string | Yes      |
+
+**Request Body:**  
+`application/json`  
+Schema:  
+```json
+{
+  "UserId": "string",
+  "MfaCode": "string"
+}
+```
+
+**Response:**  
+`application/json`  
+Schema:  
+```json
+{
+  "Token": "string",
+  "UserId": "string",
+  "Username": "string",
+  "ExpiresAt": "2024-01-01T00:00:00Z"
+}
+```
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** No
+
+---
+
+## Document Management
+
+### POST /api/documents
+
+| Field       | Type         | Required |
+|-------------|--------------|----------|
+| Title       | string       | Yes      |
+| Description | string       | Yes      |
+| Category    | string       | Yes      |
+| File        | IFormFile    | Yes      |
+
+**Request Body:**  
+`multipart/form-data`  
+Fields:  
+- Title (string, required)
+- Description (string, required)
+- Category (string, required)
+- File (IFormFile, required)
+
+**Response:**  
+`application/json`  
+Schema:  
+```json
+{
+  "DocumentId": "string",
+  "Title": "string",
+  "Description": "string",
+  "Category": "string",
+  "OwnerUserId": "string",
+  "UploadedAt": "2024-01-01T00:00:00Z",
+  "BlobUrl": "string",
+  "FileHash": "string",
+  "EncryptionKeyId": "string",
+  "Version": 1
+}
+```
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** Yes
+
+---
+
+### GET /api/documents
+
+**Request Body:**  
+None
+
+**Response:**  
+`application/json`  
+Schema:  
+```json
+[
+  {
+    "DocumentId": "string",
+    "Title": "string",
+    "Category": "string",
+    "UploadedAt": "2024-01-01T00:00:00Z",
+    "Version": 1
+  }
+]
+```
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** Yes
+
+---
+
+### GET /api/documents/{documentId}
+
+**Request Body:**  
+None
+
+**Response:**  
+`application/json`  
+Schema:  
+```json
+{
+  "DocumentId": "string",
+  "Title": "string",
+  "Description": "string",
+  "Category": "string",
+  "OwnerUserId": "string",
+  "UploadedAt": "2024-01-01T00:00:00Z",
+  "BlobUrl": "string",
+  "FileHash": "string",
+  "EncryptionKeyId": "string",
+  "Version": 1
+}
+```
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** Yes
+
+---
+
+### GET /api/documents/{documentId}/download
+
+**Request Body:**  
+None
+
+**Response:**  
+File stream (`application/octet-stream`)
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** Yes
+
+---
+
+### GET /api/documents/{documentId}/versions
+
+**Request Body:**  
+None
+
+**Response:**  
+`application/json`  
+Schema:  
+```json
+[
+  {
+    "Version": 1,
+    "CreatedAt": "2024-01-01T00:00:00Z",
+    "FileHash": "string",
+    "BlobUrl": "string"
+  }
+]
+```
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** Yes
+
+---
+
+### POST /api/documents/{documentId}/new-version
+
+| Field | Type      | Required |
+|-------|-----------|----------|
+| File  | IFormFile | Yes      |
+
+**Request Body:**  
+`multipart/form-data`  
+Fields:  
+- File (IFormFile, required)
+
+**Response:**  
+`application/json`  
+Schema:  
+```json
+{
+  "Version": 1,
+  "CreatedAt": "2024-01-01T00:00:00Z",
+  "FileHash": "string",
+  "BlobUrl": "string"
+}
+```
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** Yes
+
+---
+
+### DELETE /api/documents/{documentId}
+
+**Request Body:**  
+None
+
+**Response:**  
+`application/json`  
+Schema:  
+```json
+{
+  "success": true
+}
+```
+
+**Status Codes:**  
+- 200 OK
+
+**Auth Required:** Yes
+
+---

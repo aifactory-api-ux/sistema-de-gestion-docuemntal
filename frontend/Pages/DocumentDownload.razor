@@ -1,0 +1,249 @@
+@page "/documents/{DocumentId}/download"
+
+@using DocumentManagementSystem.Models
+@using DocumentManagementSystem.Services
+@using Microsoft.AspNetCore.Components
+@using MudBlazor
+
+@inject IDocumentService DocumentService
+@inject IStateContainer StateContainer
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<PageTitle>Descargar Documento - Sistema de Gestión Documental</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Descargar Documento</MudText>
+
+<MudGrid>
+    <MudItem xs="12" md="8">
+        @if (isLoading)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-4" />
+        }
+        else if (documentMetadata != null)
+        {
+            <MudCard>
+                <MudCardHeader>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h5">@documentMetadata.Title</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudGrid>
+                        <MudItem xs="12" md="6">
+                            <MudText><strong>Descripción:</strong> @(string.IsNullOrEmpty(documentMetadata.Description) ? "Sin descripción" : documentMetadata.Description)</MudText>
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudText><strong>Categoría:</strong> @(string.IsNullOrEmpty(documentMetadata.Category) ? "Sin categoría" : documentMetadata.Category)</MudText>
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudText><strong>Versión:</strong> @documentMetadata.Version</MudText>
+                        </MudItem>
+                        <MudItem xs="12" md="6">
+                            <MudText><strong>Fecha de carga:</strong> @documentMetadata.UploadedAt.ToString("dd/MM/yyyy HH:mm")</MudText>
+                        </MudItem>
+                    </MudGrid>
+                </MudCardContent>
+                <MudCardActions>
+                    <MudButton Variant="Variant.Filled" 
+                               Color="Color.Primary" 
+                               StartIcon="@Icons.Material.Filled.Download"
+                               OnClick="DownloadDocument"
+                               Disabled="isDownloading">
+                        @if (isDownloading)
+                        {
+                            <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                        }
+                        Descargar
+                    </MudButton>
+                    <MudButton Variant="Variant.Outlined" 
+                               Color="Color.Default" 
+                               Class="ml-2"
+                               StartIcon="@Icons.Material.Filled.ArrowBack"
+                               OnClick="GoBack">
+                        Volver
+                    </MudButton>
+                </MudCardActions>
+            </MudCard>
+        }
+        else if (errorMessage != null)
+        {
+            <MudAlert Severity="Severity.Error" Variant="Variant.Filled" Class="my-4">
+                @errorMessage
+            </MudAlert>
+            <MudButton Variant="Variant.Outlined" 
+                       Color="Color.Default" 
+                       StartIcon="@Icons.Material.Filled.ArrowBack"
+                       OnClick="GoBack">
+                Volver a Mis Documentos
+            </MudButton>
+        }
+    </MudItem>
+</MudGrid>
+
+@code {
+    [Parameter]
+    public string? DocumentId { get; set; }
+
+    private DocumentMetadata? documentMetadata;
+    private string? errorMessage;
+    private bool isLoading = true;
+    private bool isDownloading;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (string.IsNullOrEmpty(DocumentId))
+        {
+            errorMessage = "ID de documento no proporcionado.";
+            isLoading = false;
+            return;
+        }
+
+        if (StateContainer.CurrentUser == null)
+        {
+            Navigation.NavigateTo("/login");
+            return;
+        }
+
+        await LoadDocumentMetadata();
+    }
+
+    private async Task LoadDocumentMetadata()
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = null;
+
+            var document = await DocumentService.GetDocumentAsync(DocumentId!);
+            
+            if (document == null)
+            {
+                errorMessage = "Documento no encontrado.";
+                return;
+            }
+
+            // Owner-only access enforcement
+            if (document.OwnerUserId != StateContainer.CurrentUser.UserId)
+            {
+                errorMessage = "No tiene permiso para acceder a este documento.";
+                Snackbar.Add("No tiene permiso para acceder a este documento.", Severity.Warning);
+                return;
+            }
+
+            documentMetadata = document;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error al cargar el documento: {ex.Message}";
+            Snackbar.Add("Error al cargar el documento. Intente nuevamente.", Severity.Error);
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private async Task DownloadDocument()
+    {
+        if (documentMetadata == null || string.IsNullOrEmpty(DocumentId))
+            return;
+
+        try
+        {
+            isDownloading = true;
+            
+            var fileContent = await DocumentService.DownloadDocumentAsync(DocumentId);
+            
+            if (fileContent == null)
+            {
+                Snackbar.Add("Error al descargar el documento. El archivo está vacío o no se encontró.", Severity.Error);
+                return;
+            }
+
+            // Get filename from blob URL or use document ID
+            var fileName = ExtractFileName(documentMetadata.BlobUrl);
+            if (string.IsNullOrEmpty(fileName))
+            {
+                fileName = $"{documentMetadata.Title}.bin";
+            }
+
+            // Trigger browser download
+            var base64 = Convert.ToBase64String(fileContent);
+            var fileUrl = $"data:application/octet-stream;base64,{base64}";
+            
+            await JSInteropHelper.DownloadFile(fileUrl, fileName);
+            
+            Snackbar.Add("Descarga iniciada correctamente.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al descargar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isDownloading = false;
+        }
+    }
+
+    private string ExtractFileName(string blobUrl)
+    {
+        if (string.IsNullOrEmpty(blobUrl))
+            return string.Empty;
+
+        try
+        {
+            var uri = new Uri(blobUrl);
+            var segments = uri.Segments;
+            if (segments.Length > 0)
+            {
+                var fileName = segments[^1];
+                return Uri.UnescapeDataString(fileName);
+            }
+        }
+        catch
+        {
+            // If URL parsing fails, return empty
+        }
+        return string.Empty;
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/documents");
+    }
+}
+
+@* JavaScript interop helper for file download *@
+@inject IJSRuntime JSInterop
+
+@code {
+    public static class JSInteropHelper
+    {
+        private static IJSRuntime? _jsRuntime;
+
+        public static void Initialize(IJSRuntime jsRuntime)
+        {
+            _jsRuntime = jsRuntime;
+        }
+
+        public static async Task DownloadFile(string fileUrl, string fileName)
+        {
+            if (_jsRuntime == null)
+                return;
+
+            await _jsRuntime.InvokeVoidAsync("BlazorDownloadFile", fileUrl, fileName);
+        }
+    }
+}
+
+<script>
+    window.BlazorDownloadFile = function(fileUrl, fileName) {
+        var link = document.createElement('a');
+        link.href = fileUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+    };
+</script>

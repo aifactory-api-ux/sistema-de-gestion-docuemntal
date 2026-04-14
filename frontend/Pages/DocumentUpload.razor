@@ -1,0 +1,206 @@
+@page "/documents/upload"
+
+@using DocumentManagementSystem.Models
+@using DocumentManagementSystem.Services
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Forms
+@using MudBlazor
+
+@inject IDocumentService DocumentService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<PageTitle>Subir Documento - Sistema de Gestión Documental</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Subir Nuevo Documento</MudText>
+
+<MudPaper Class="pa-4" Elevation="2">
+    <EditForm Model="@uploadRequest" OnValidSubmit="@HandleUpload">
+        <DataAnnotationsValidator />
+        <MudGrid>
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="uploadRequest.Title"
+                              Label="Título"
+                              For="@(() => uploadRequest.Title)"
+                              Variant="Variant.Outlined"
+                              Required="true"
+                              RequiredError="El título es requerido"
+                              MaxLength="200" />
+            </MudItem>
+            
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="uploadRequest.Category"
+                              Label="Categoría"
+                              For="@(() => uploadRequest.Category)"
+                              Variant="Variant.Outlined"
+                              MaxLength="100" />
+            </MudItem>
+            
+            <MudItem xs="12">
+                <MudTextField @bind-Value="uploadRequest.Description"
+                              Label="Descripción"
+                              For="@(() => uploadRequest.Description)"
+                              Variant="Variant.Outlined"
+                              Lines="3"
+                              MaxLength="1000" />
+            </MudItem>
+            
+            <MudItem xs="12">
+                <MudPaper Class="pa-4 mud-theme-primary" Elevation="0" style="border-style: dashed; border-width: 2px;">
+                    <InputFile id="fileInput" OnChange="@HandleFileSelected" hidden accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.zip" />
+                    <MudButton HtmlTag="label"
+                               for="fileInput"
+                               Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.CloudUpload">
+                        Seleccionar Archivo
+                    </MudButton>
+                    
+                    @if (selectedFile != null)
+                    {
+                        <MudList T="string" Dense="true" Class="mt-4">
+                            <MudListItem Icon="@Icons.Material.Filled.InsertDriveFile">
+                                @selectedFile.Name
+                                <MudText Typo="Typo.caption">
+                                    (@FormatFileSize(selectedFile.Size))
+                                </MudText>
+                            </MudListItem>
+                        </MudList>
+                        @if (!string.IsNullOrEmpty(fileValidationError))
+                        {
+                            <MudAlert Severity="Severity.Error" Class="mt-2">
+                                @fileValidationError
+                            </MudAlert>
+                        }
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Class="mt-2">
+                            Formatos permitidos: PDF, Word, Excel, PowerPoint, texto, CSV, imágenes, ZIP
+                        </MudText>
+                    }
+                </MudPaper>
+            </MudItem>
+            
+            <MudItem xs="12">
+                <MudAlert Severity="Severity.Info" Class="mb-4">
+                    El archivo será encriptado usando AES-256 antes de almacenarse en Azure Blob Storage.
+                </MudAlert>
+            </MudItem>
+            
+            <MudItem xs="12">
+                <MudStack Row="true" Justify="Justify.FlexEnd" Spacing="2">
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Default"
+                               OnClick="@(() => Navigation.NavigateTo("/documents"))">
+                        Cancelar
+                    </MudButton>
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               ButtonType="ButtonType.Submit"
+                               Disabled="!IsValid || isUploading">
+                        @if (isUploading)
+                        {
+                            <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                            @:Subiendo...
+                        }
+                        else
+                        {
+                            @:Subir Documento
+                        }
+                    </MudButton>
+                </MudStack>
+            </MudItem>
+        </MudGrid>
+    </EditForm>
+</MudPaper>
+
+@code {
+    private DocumentUploadRequest uploadRequest = new();
+    private IBrowserFile? selectedFile;
+    private string fileValidationError = string.Empty;
+    private bool isUploading;
+    private bool IsValid => !string.IsNullOrWhiteSpace(uploadRequest.Title) && selectedFile != null && string.IsNullOrEmpty(fileValidationError);
+    
+    private const long MaxFileSize = 100 * 1024 * 1024; // 100MB
+    private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", 
+        ".txt", ".csv", ".jpg", ".jpeg", ".png", ".gif", ".zip"
+    };
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        selectedFile = e.File;
+        fileValidationError = string.Empty;
+        
+        if (selectedFile != null)
+        {
+            var extension = Path.GetExtension(selectedFile.Name);
+            if (!AllowedExtensions.Contains(extension))
+            {
+                fileValidationError = $"El formato '{extension}' no está permitido.";
+                selectedFile = null;
+                return;
+            }
+            
+            if (selectedFile.Size > MaxFileSize)
+            {
+                fileValidationError = $"El archivo excede el tamaño máximo de {FormatFileSize(MaxFileSize)}.";
+                selectedFile = null;
+                return;
+            }
+        }
+    }
+
+    private async Task HandleUpload()
+    {
+        if (selectedFile == null || string.IsNullOrWhiteSpace(uploadRequest.Title))
+        {
+            Snackbar.Add("Por favor complete todos los campos requeridos.", Severity.Warning);
+            return;
+        }
+
+        isUploading = true;
+        
+        try
+        {
+            uploadRequest.File = selectedFile;
+            
+            var result = await DocumentService.UploadDocumentAsync(uploadRequest);
+            
+            if (result != null && !string.IsNullOrEmpty(result.DocumentId))
+            {
+                Snackbar.Add("Documento subido exitosamente.", Severity.Success);
+                Navigation.NavigateTo($"/documents/{result.DocumentId}");
+            }
+            else
+            {
+                Snackbar.Add("Error al subir el documento. Intente nuevamente.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            isUploading = false;
+        }
+    }
+
+    private static string FormatFileSize(long bytes)
+    {
+        string[] sizes = { "B", "KB", "MB", "GB" };
+        int order = 0;
+        double size = bytes;
+        
+        while (size >= 1024 && order < sizes.Length - 1)
+        {
+            order++;
+            size /= 1024;
+        }
+        
+        return $"{size:0.##} {sizes[order]}";
+    }
+}

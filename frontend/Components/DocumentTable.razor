@@ -1,0 +1,283 @@
+@using DocumentManagementSystem.Models
+@using Microsoft.AspNetCore.Components
+@using MudBlazor
+
+@*
+    Reusable table component for displaying documents.
+    Supports displaying document list items with version info and category.
+    Allows for row click navigation to document details.
+*@
+
+<MudTable Items="@Documents" Hover="@Hover" Striped="@Striped" 
+          Dense="@Dense" Bordered="@Bordered" Loading="@Loading"
+          RowsPerPage="@RowsPerPage" SortLabel="@SortBy" AllowSort="@AllowSort"
+          ServerData="@ServerReload" @ref="@Table">
+    <NoRecordsContent>
+        <MudText>No se encontraron documentos.</MudText>
+    </NoRecordsContent>
+    <LoadingContent>
+        <MudText>Cargando documentos...</MudText>
+    </LoadingContent>
+    <ColGroup>
+        <col style="width: 20%;" />
+        <col style="width: 15%;" />
+        <col style="width: 15%;" />
+        <col style="width: 20%;" />
+        <col style="width: 10%;" />
+        <col style="width: 20%;" />
+    </ColGroup>
+    <HeaderContent>
+        <MudTh>
+            <MudTableSortLabel SortBy="@(new Func<DocumentListItem, object>(d => d.Title))" T="DocumentListItem">
+                Título
+            </MudTableSortLabel>
+        </MudTh>
+        <MudTh>
+            <MudTableSortLabel SortBy="@(new Func<DocumentListItem, object>(d => d.Category))" T="DocumentListItem">
+                Categoría
+            </MudTableSortLabel>
+        </MudTh>
+        <MudTh>
+            <MudTableSortLabel SortBy="@(new Func<DocumentListItem, object>(d => d.Version))" T="DocumentListItem">
+                Versión
+            </MudTableSortLabel>
+        </MudTh>
+        <MudTh>
+            <MudTableSortLabel SortBy="@(new Func<DocumentListItem, object>(d => d.UploadedAt))" T="DocumentListItem">
+                Fecha de Carga
+            </MudTableSortLabel>
+        </MudTh>
+        <MudTh>Acciones</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="Título">
+            <MudLink Href="@($"/documents/{context.DocumentId}")" Typo="Typo.body1" Underline="Underline.None">
+                @context.Title
+            </MudLink>
+        </MudTd>
+        <MudTd DataLabel="Categoría">
+            @if (!string.IsNullOrEmpty(context.Category))
+            {
+                <MudChip Color="Color.Primary" Size="Size.Small">
+                    @context.Category
+                </MudChip>
+            }
+            else
+            {
+                <MudText Typo="Typo.caption" Color="Color.Default">Sin categoría</MudText>
+            }
+        </MudTd>
+        <MudTd DataLabel="Versión">
+            <MudChip Color="Color.Secondary" Size="Size.Small" Variant="Variant.Outlined">
+                v@(context.Version)
+            </MudChip>
+        </MudTd>
+        <MudTd DataLabel="Fecha de Carga">
+            <MudText Typo="Typo.body2">
+                @context.UploadedAt.ToString("dd/MM/yyyy HH:mm")
+            </MudText>
+        </MudTd>
+        <MudTd DataLabel="Acciones">
+            <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small" Dense="true">
+                <MudMenuItem Href="@($"/documents/{context.DocumentId}")">
+                    <MudIcon Icon="@Icons.Material.Filled.Visibility" Class="mr-2" />
+                    Ver detalles
+                </MudMenuItem>
+                <MudMenuItem Href="@($"/documents/{context.DocumentId}/download")">
+                    <MudIcon Icon="@Icons.Material.Filled.Download" Class="mr-2" />
+                    Descargar
+                </MudMenuItem>
+            </MudMenu>
+        </MudTd>
+    </RowTemplate>
+    <RowEditingTemplate>
+        <MudTd DataLabel="Título">
+            <MudTextField @bind-Value="@context.Title" T="string" Margin="Margin.Dense" />
+        </MudTd>
+        <MudTd DataLabel="Categoría">
+            <MudTextField @bind-Value="@context.Category" T="string" Margin="Margin.Dense" />
+        </MudTd>
+        <MudTd DataLabel="Versión">
+            <MudText Typo="Typo.body2">v@(context.Version)</MudText>
+        </MudTd>
+        <MudTd DataLabel="Fecha de Carga">
+            <MudText Typo="Typo.body2">
+                @context.UploadedAt.ToString("dd/MM/yyyy HH:mm")
+            </MudText>
+        </MudTd>
+        <MudTd DataLabel="Actions">
+            <!-- Edit mode actions would go here -->
+        </MudTd>
+    </RowEditingTemplate>
+    <PagerContent>
+        <MudTablePager HideRowsPerPage="@HideRowsPerPage" />
+    </PagerContent>
+</MudTable>
+
+@code {
+    /// <summary>
+    /// List of documents to display in the table.
+    /// </summary>
+    [Parameter]
+    public IEnumerable<DocumentListItem> Documents { get; set; } = Enumerable.Empty<DocumentListItem>();
+
+    /// <summary>
+    /// Enable hover effect on rows.
+    /// Default is true.
+    /// </summary>
+    [Parameter]
+    public bool Hover { get; set; } = true;
+
+    /// <summary>
+    /// Enable striped rows for better readability.
+    /// Default is true.
+    /// </summary>
+    [Parameter]
+    public bool Striped { get; set; } = true;
+
+    /// <summary>
+    /// Use dense padding for table cells.
+    /// Default is false.
+    /// </summary>
+    [Parameter]
+    public bool Dense { get; set; } = false;
+
+    /// <summary>
+    /// Show table border.
+    /// Default is false.
+    /// </summary>
+    [Parameter]
+    public bool Bordered { get; set; } = false;
+
+    /// <summary>
+    /// Show loading indicator.
+    /// Default is false.
+    /// </summary>
+    [Parameter]
+    public bool Loading { get; set; } = false;
+
+    /// <summary>
+    /// Number of rows per page.
+    /// Default is 10.
+    /// </summary>
+    [Parameter]
+    public int RowsPerPage { get; set; } = 10;
+
+    /// <summary>
+    /// Sort label for the default sort.
+    /// </summary>
+    [Parameter]
+    public string SortBy { get; set; } = "";
+
+    /// <summary>
+    /// Enable sorting on columns.
+    /// Default is true.
+    /// </summary>
+    [Parameter]
+    public bool AllowSort { get; set; } = true;
+
+    /// <summary>
+    /// Hide the rows per page select.
+    /// Default is false.
+    /// </summary>
+    [Parameter]
+    public bool HideRowsPerPage { get; set; } = false;
+
+    /// <summary>
+    /// Server-side reload function for paging.
+    /// </summary>
+    [Parameter]
+    public Func<TableState, Task<TableData<DocumentListItem>>>? ServerReload { get; set; }
+
+    /// <summary>
+    /// Reference to the MudTable component.
+    /// </summary>
+    public MudTable<DocumentListItem>? Table { get; set; }
+
+    /// <summary>
+    /// Triggers a table refresh/reload.
+    /// </summary>
+    public async Task ReloadAsync()
+    {
+        if (Table != null)
+        {
+            await Table.ReloadServerData();
+        }
+    }
+
+    /// <summary>
+    /// Navigate to document detail page.
+    /// </summary>
+    public void ViewDocument(string documentId)
+    {
+        if (NavigationManager != null)
+        {
+            NavigationManager.NavigateTo($"/documents/{documentId}");
+        }
+    }
+
+    /// <summary>
+    /// Navigate to document download.
+    /// </summary>
+    public void DownloadDocument(string documentId)
+    {
+        if (NavigationManager != null)
+        {
+            NavigationManager.NavigateTo($"/documents/{documentId}/download");
+        }
+    }
+
+    /// <summary>
+    /// Inject NavigationManager for programmatic navigation.
+    /// </summary>
+    [Inject]
+    public NavigationManager? NavigationManager { get; set; }
+
+    /// <summary>
+    /// Handle row click event.
+    /// </summary>
+    [Parameter]
+    public EventCallback<DocumentListItem> OnRowClick { get; set; }
+
+    /// <summary>
+    /// Custom row click handler that also triggers the event callback.
+    /// </summary>
+    protected async Task OnRowClickHandler(DocumentListItem document)
+    {
+        if (OnRowClick.HasDelegate)
+        {
+            await OnRowClick.InvokeAsync(document);
+        }
+        else
+        {
+            ViewDocument(document.DocumentId);
+        }
+    }
+
+    /// <summary>
+    /// Gets table state for external use.
+    /// </summary>
+    public TableState GetTableState()
+    {
+        return Table?.GetState() ?? new TableState();
+    }
+
+    /// <summary>
+    /// Sets the current page from external code.
+    /// </summary>
+    public void SetCurrentPage(int page)
+    {
+        if (Table != null)
+        {
+            Table.CurrentPage = page;
+        }
+    }
+
+    /// <summary>
+    /// Gets the total items count.
+    /// </summary>
+    public int GetTotalItems()
+    {
+        return Documents?.Count() ?? 0;
+    }
+}

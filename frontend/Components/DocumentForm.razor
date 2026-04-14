@@ -1,0 +1,291 @@
+@using DocumentManagementSystem.Models
+@using DocumentManagementSystem.Services
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Forms
+@using MudBlazor
+
+@inject IDocumentService DocumentService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<MudCard Class="mb-4">
+    <MudCardContent>
+        <MudText Typo="Typo.h5" Class="mb-4">
+            @(IsEditMode ? "Editar Documento" : "Subir Nuevo Documento")
+        </MudText>
+
+        <EditForm Model="@_uploadRequest" OnValidSubmit="@HandleSubmit">
+            <DataAnnotationsValidator />
+            <ValidationSummary />
+
+            <MudGrid>
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_uploadRequest.Title"
+                                  Label="Título"
+                                  Placeholder="Ingrese el título del documento"
+                                  For="@(() => _uploadRequest.Title)"
+                                  Required="true"
+                                  RequiredError="El título es obligatorio"
+                                  Disabled="@IsLoading" />
+                </MudItem>
+
+                <MudItem xs="12" md="6">
+                    <MudTextField @bind-Value="_uploadRequest.Category"
+                                  Label="Categoría"
+                                  Placeholder="Ej: Finanzas, Legal, RRHH"
+                                  For="@(() => _uploadRequest.Category)"
+                                  Disabled="@IsLoading" />
+                </MudItem>
+
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_uploadRequest.Description"
+                                  Label="Descripción"
+                                  Placeholder="Describe el contenido del documento"
+                                  Lines="3"
+                                  For="@(() => _uploadRequest.Description)"
+                                  Disabled="@IsLoading" />
+                </MudItem>
+
+                @if (!IsEditMode)
+                {
+                    <MudItem xs="12">
+                        <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="2">
+                            <InputFile id="fileInput" 
+                                       OnChange="@OnFileSelected" 
+                                       accept="@AllowedFileExtensions"
+                                       style="display: none" />
+                            <MudButton HtmlTag="label"
+                                       Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.CloudUpload"
+                                       for="fileInput"
+                                       Disabled="@IsLoading">
+                                Seleccionar Archivo
+                            </MudButton>
+                            @if (_selectedFile != null)
+                            {
+                                <MudChip Color="Color.Success" Icon="@Icons.Material.Filled.Check">
+                                    @_selectedFile.Name
+                                </MudChip>
+                            }
+                            else
+                            {
+                                <MudText Color="Color.Error" Class="ml-4">
+                                    @_fileError
+                                </MudText>
+                            }
+                        </MudStack>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-1">
+                            Tamaño máximo: @MaxUploadSizeMB MB. Tipos permitidos: @AllowedFileExtensionsDisplay
+                        </MudText>
+                    </MudItem>
+                }
+
+                <MudItem xs="12">
+                    <MudStack Row="true" Spacing="2">
+                        <MudButton Variant="Variant.Filled"
+                                  Color="Color.Primary"
+                                  ButtonType="ButtonType.Submit"
+                                  Disabled="@IsLoading"
+                                  StartIcon="@Icons.Material.Filled.Upload">
+                            @if (IsLoading)
+                            {
+                                <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                            }
+                            @(IsEditMode ? "Guardar Cambios" : "Subir Documento")
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined"
+                                  Color="Color.Default"
+                                  OnClick="@Cancel"
+                                  Disabled="@IsLoading">
+                            Cancelar
+                        </MudButton>
+                    </MudStack>
+                </MudItem>
+            </MudGrid>
+        </EditForm>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private DocumentUploadRequest _uploadRequest = new();
+    private IBrowserFile? _selectedFile;
+    private bool IsLoading;
+    private string _fileError = string.Empty;
+    private const int MaxFileSizeBytes = 100 * 1024 * 1024; // 100 MB
+    private const string AllowedFileExtensions = ".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.jpg,.jpeg,.png,.gif,.zip";
+    private const int MaxUploadSizeMB = 100;
+    private string AllowedFileExtensionsDisplay = "PDF, Word, Excel, PowerPoint, TXT, CSV, Images, ZIP";
+
+    /// <summary>
+    /// Indicates whether the form is in edit mode (editing existing document metadata).
+    /// </summary>
+    [Parameter]
+    public bool IsEditMode { get; set; }
+
+    /// <summary>
+    /// The document ID to edit (used when IsEditMode is true).
+    /// </summary>
+    [Parameter]
+    public string? DocumentId { get; set; }
+
+    /// <summary>
+    /// Callback when the operation completes successfully.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnSuccess { get; set; }
+
+    /// <summary>
+    /// Callback when the operation is cancelled.
+    /// </summary>
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    /// <summary>
+    /// Initializes the component with existing document metadata for editing.
+    /// </summary>
+    public async Task InitializeForEditAsync(DocumentMetadata metadata)
+    {
+        _uploadRequest = new DocumentUploadRequest
+        {
+            Title = metadata.Title,
+            Description = metadata.Description,
+            Category = metadata.Category
+        };
+    }
+
+    private void OnFileSelected(InputFileChangeEventArgs e)
+    {
+        _fileError = string.Empty;
+        _selectedFile = e.File;
+
+        // Validate file extension
+        var fileName = _selectedFile.Name.ToLowerInvariant();
+        var allowedExtensions = AllowedFileExtensions.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(ext => ext.Trim().ToLowerInvariant())
+            .ToList();
+
+        var extension = Path.GetExtension(fileName);
+        if (!allowedExtensions.Contains(extension))
+        {
+            _fileError = $"Tipo de archivo no permitido. Use: {AllowedFileExtensions}";
+            _selectedFile = null;
+            return;
+        }
+
+        // Validate file size
+        if (_selectedFile.Size > MaxFileSizeBytes)
+        {
+            _fileError = $"El archivo excede el tamaño máximo de {MaxUploadSizeMB} MB";
+            _selectedFile = null;
+            return;
+        }
+    }
+
+    private async Task HandleSubmit()
+    {
+        if (IsEditMode)
+        {
+            await HandleEdit();
+        }
+        else
+        {
+            await HandleUpload();
+        }
+    }
+
+    private async Task HandleUpload()
+    {
+        if (_selectedFile == null)
+        {
+            _fileError = "Debe seleccionar un archivo para subir";
+            return;
+        }
+
+        IsLoading = true;
+        try
+        {
+            // Read file content
+            using var stream = _selectedFile.OpenReadStream(maxAllowedSize: MaxFileSizeBytes);
+            using var memoryStream = new MemoryStream();
+            await stream.CopyToAsync(memoryStream);
+            memoryStream.Position = 0;
+
+            // Create multipart form content
+            using var content = new MultipartFormDataContent();
+            using var fileContent = new ByteArrayContent(memoryStream.ToArray());
+            fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(_selectedFile.ContentType);
+            content.Add(fileContent, "File", _selectedFile.Name);
+            content.Add(new StringContent(_uploadRequest.Title), "Title");
+            content.Add(new StringContent(_uploadRequest.Description ?? string.Empty), "Description");
+            content.Add(new StringContent(_uploadRequest.Category ?? string.Empty), "Category");
+
+            var result = await DocumentService.UploadDocumentAsync(content);
+
+            if (result != null)
+            {
+                Snackbar.Add($"Documento '{result.Title}' subido exitosamente", Severity.Success);
+                await OnSuccess.InvokeAsync();
+                Navigation.NavigateTo($"/documents/{result.DocumentId}");
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            Snackbar.Add($"Error al subir el documento: {ex.Message}", Severity.Error);
+        }
+        catch (TaskCanceledException)
+        {
+            Snackbar.Add("La solicitud ha expirado. Intente de nuevo.", Severity.Warning);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error inesperado: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task HandleEdit()
+    {
+        if (string.IsNullOrEmpty(DocumentId))
+        {
+            Snackbar.Add("ID de documento inválido", Severity.Error);
+            return;
+        }
+
+        IsLoading = true;
+        try
+        {
+            var result = await DocumentService.UpdateDocumentMetadataAsync(
+                DocumentId,
+                _uploadRequest.Title,
+                _uploadRequest.Description,
+                _uploadRequest.Category);
+
+            if (result != null)
+            {
+                Snackbar.Add("Documento actualizado exitosamente", Severity.Success);
+                await OnSuccess.InvokeAsync();
+            }
+        }
+        catch (HttpRequestException ex)
+        {
+            Snackbar.Add($"Error al actualizar el documento: {ex.Message}", Severity.Error);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error inesperado: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void Cancel()
+    {
+        OnCancel.InvokeAsync();
+    }
+}

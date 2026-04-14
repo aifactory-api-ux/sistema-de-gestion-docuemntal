@@ -1,0 +1,328 @@
+@page "/login"
+@using DocumentManagementSystem.Client.Services
+@using DocumentManagementSystem.Client.Models
+@using MudBlazor
+@inject NavigationManager Navigation
+@inject ILocalStorageService LocalStorage
+@inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthStateProvider
+
+<PageTitle>Iniciar Sesión - Sistema de Gestión Documental</PageTitle>
+
+<MudGrid Justify="Justify.Center" Class="mt-16">
+    <MudItem xs="12" sm="8" md="6" lg="4">
+        <MudPaper Class="pa-8" Elevation="4">
+            <MudText Typo="Typo.h4" GutterBottom="true" Class="mb-4" Align="Align.Center">
+                Sistema de Gestión Documental
+            </MudText>
+            <MudText Typo="Typo.subtitle1" GutterBottom="true" Class="mb-6" Align="Align.Center" Color="Color.Default">
+                Ingrese sus credenciales para acceder
+            </MudText>
+
+            @if (_isLoading)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-6" />
+            }
+
+            <MudForm @ref="_form" @bind-IsValid="_formValid" @bind-Errors="_formErrors">
+                <MudTextField @bind-Value="_loginRequest.Username"
+                             Label="Usuario"
+                             Placeholder="Ingrese su nombre de usuario"
+                             Required="true"
+                             RequiredError="El nombre de usuario es requerido"
+                             Margin="Margin.Dense"
+                             Disabled="_isLoading"
+                             autocomplete="username"
+                             Class="mb-4" />
+
+
+                <MudTextField @bind-Value="_loginRequest.Password"
+                             Label="Contraseña"
+                             InputType="_passwordInputType"
+                             Placeholder="Ingrese su contraseña"
+                             Required="true"
+                             RequiredError="La contraseña es requerida"
+                             Margin="Margin.Dense"
+                             Disabled="_isLoading"
+                             autocomplete="current-password"
+                             Class="mb-4" />
+
+
+                <MudButton Variant="Variant.Filled"
+                          Color="Color.Primary"
+                          Size="Size.Large"
+                          FullWidth="true"
+                          Disabled="_isLoading || !_formValid"
+                          OnClick="HandleLoginAsync"
+                          Class="mb-4">
+                    @if (_isLoading)
+                    {
+                        <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                    }
+                    Iniciar Sesión
+                </MudButton>
+            </MudForm>
+
+            @if (_showMfaDialog)
+            {
+                <MudDivider Class="my-6" />
+                <MudText Typo="Typo.h6" GutterBottom="true" Class="mb-4">
+                    Verificación de Dos Factores
+                </MudText>
+                <MudText Typo="Typo.body2" Class="mb-4">
+                    Ingrese el código de 6 dígitos de su aplicación autenticadora
+                </MudText>
+                <MudOtpInput @bind-Value="_mfaCode"
+                            Length="6"
+                            Required="true"
+                            RequiredError="El código MFA es requerido"
+                            Disabled="_isVerifyingMfa"
+                            Class="mb-4" />
+                <MudButton Variant="Variant.Filled"
+                          Color="Color.Secondary"
+                          FullWidth="true"
+                          Disabled="_isVerifyingMfa || string.IsNullOrEmpty(_mfaCode) || _mfaCode.Length != 6"
+                          OnClick="HandleMfaVerificationAsync">
+                    @if (_isVerifyingMfa)
+                    {
+                        <MudProgressCircular Class="mr-2" Size="Size.Small" Indeterminate="true" />
+                    }
+                    Verificar Código
+                </MudButton>
+                <MudButton Variant="Variant.Text"
+                          Color="Color.Default"
+                          FullWidth="true"
+                          Disabled="_isVerifyingMfa"
+                          OnClick="CancelMfaAsync"
+                          Class="mt-2">
+                    Cancelar
+                </MudButton>
+            }
+
+            @if (!string.IsNullOrEmpty(_errorMessage))
+            {
+                <MudAlert Severity="Severity.Error"
+                         Variant="Variant.Filled"
+                         Dense="true"
+                         Class="mt-4">
+                    @_errorMessage
+                </MudAlert>
+            }
+
+            @if (_showMfaInstructions && !string.IsNullOrEmpty(_mfaSetupUrl))
+            {
+                <MudDivider Class="my-6" />
+                <MudText Typo="Typo.h6" GutterBottom="true" Class="mb-4">
+                    Configure su Autenticador
+                </MudText>
+                <MudText Typo="Typo.body2" Class="mb-4">
+                    Escanee el siguiente código QR con su aplicación autenticadora (Google Authenticator, Authy, etc.):
+                </MudText>
+                <div class="d-flex justify-center mb-4">
+                    <img src="@_mfaSetupUrl" alt="Código QR MFA" style="max-width: 200px; height: auto;" />
+                </div>
+                <MudText Typo="Typo.body2" Class="mb-4">
+                    O ingrese esta clave manualmente: <strong>@_mfaManualCode</strong>
+                </MudText>
+                <MudTextField @bind-Value="_mfaCode"
+                             Label="Código de Verificación"
+                             Placeholder="Ingrese el código de 6 dígitos"
+                             Required="true"
+                             Margin="Margin.Dense"
+                             Class="mb-4" />
+                <MudButton Variant="Variant.Filled"
+                          Color="Color.Success"
+                          FullWidth="true"
+                          OnClick="ConfirmMfaSetupAsync"
+                          Disabled="string.IsNullOrEmpty(_mfaCode) || _mfaCode.Length != 6">
+                    Confirmar y Completar Login
+                </MudButton>
+            }
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+<MudThemeProvider Theme="_theme" />
+<MudDialogProvider />
+<SnackbarProvider />
+
+@code {
+    private LoginRequest _loginRequest = new();
+    private MudForm? _form;
+    private bool _formValid;
+    private string[] _formErrors = Array.Empty<string>();
+    private bool _isLoading;
+    private bool _isVerifyingMfa;
+    private bool _showMfaDialog;
+    private bool _showMfaInstructions;
+    private string _errorMessage = string.Empty;
+    private string _mfaCode = string.Empty;
+    private string _mfaSetupUrl = string.Empty;
+    private string _mfaManualCode = string.Empty;
+    private string _currentUserId = string.Empty;
+    
+    private InputType _passwordInputType = InputType.Password;
+    private bool _showPassword;
+    
+    private readonly MudTheme _theme = new()
+    {
+        Palette = new PalettePrimary
+        {
+            Main = "#1976d2",
+            Dark = "#1565c0",
+            Light = "#42a5f5"
+        },
+        PaletteSecondary = new PaletteSecondary
+        {
+            Main = "#dc0040",
+            Dark = "#b40030",
+            Light = "#f44060"
+        }
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Check if user is already logged in
+        try
+        {
+            var token = await LocalStorage.GetItemAsync<string>("authToken");
+            if (!string.IsNullOrEmpty(token))
+            {
+                // User already has a token, redirect to home
+                Navigation.NavigateTo("/");
+            }
+        }
+        catch
+        {
+            // Clear any invalid token data
+            await LocalStorage.RemoveItemAsync("authToken");
+            await LocalStorage.RemoveItemAsync("userId");
+            await LocalStorage.RemoveItemAsync("username");
+        }
+    }
+
+    private async Task HandleLoginAsync()
+    {
+        _errorMessage = string.Empty;
+        _showMfaDialog = false;
+        _showMfaInstructions = false;
+        
+        if (!_formValid)
+        {
+            return;
+        }
+
+        _isLoading = true;
+
+        try
+        {
+            var response = await AuthService.LoginAsync(_loginRequest);
+            
+            if (response.RequiresMfa)
+            {
+                _currentUserId = response.UserId;
+                
+                // Check if user needs to set up MFA for the first time
+                // The backend would return different response if MFA is not set up
+                // For now, we show the MFA verification dialog
+                _showMfaDialog = true;
+            }
+            else
+            {
+                // No MFA required, redirect to home
+                Snackbar.Add("Bienvenido al sistema", Severity.Success);
+                Navigation.NavigateTo("/");
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message ?? "Error al iniciar sesión. Por favor, verifique sus credenciales.";
+            Snackbar.Add(_errorMessage, Severity.Error);
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task HandleMfaVerificationAsync()
+    {
+        if (string.IsNullOrEmpty(_mfaCode) || _mfaCode.Length != 6)
+        {
+            _errorMessage = "Por favor ingrese un código válido de 6 dígitos";
+            return;
+        }
+
+        _isVerifyingMfa = true;
+        _errorMessage = string.Empty;
+
+        try
+        {
+            var mfaRequest = new MfaVerifyRequest
+            {
+                UserId = _currentUserId,
+                MfaCode = _mfaCode
+            };
+
+            var jwtResponse = await AuthService.VerifyMfaAsync(mfaRequest);
+            
+            // Store JWT and user info in local storage
+            await LocalStorage.SetItemAsync("authToken", jwtResponse.Token);
+            await LocalStorage.SetItemAsync("userId", jwtResponse.UserId);
+            await LocalStorage.SetItemAsync("username", jwtResponse.Username);
+            await LocalStorage.SetItemAsync("tokenExpiry", jwtResponse.ExpiresAt.ToString("O");
+            
+            // Update authentication state
+            if (AuthStateProvider is AuthenticationStateProvider authProvider)
+            {
+                await authProvider.NotifyAuthenticationStateChanged();
+            }
+            
+            Snackbar.Add("Autenticación exitosa", Severity.Success);
+            Navigation.NavigateTo("/");
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message ?? "Código MFA inválido. Por favor, intente de nuevo.";
+            Snackbar.Add(_errorMessage, Severity.Error);
+        }
+        finally
+        {
+            _isVerifyingMfa = false;
+        }
+    }
+
+    private async Task CancelMfaAsync()
+    {
+        _showMfaDialog = false;
+        _mfaCode = string.Empty;
+        _currentUserId = string.Empty;
+        _loginRequest = new LoginRequest();
+    }
+
+    private async Task ConfirmMfaSetupAsync()
+    {
+        // For initial MFA setup scenario
+        await HandleMfaVerificationAsync();
+    }
+
+    private void TogglePasswordVisibility()
+    {
+        if (_showPassword)
+        {
+            _showPassword = false;
+            _passwordInputType = InputType.Password;
+        }
+        else
+        {
+            _showPassword = true;
+            _passwordInputType = InputType.Text;
+        }
+    }
+}
+
+<style>
+    .mud-grid-container {
+        min-height: 100vh;
+    }
+</style>

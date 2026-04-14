@@ -1,0 +1,195 @@
+@inherits LayoutComponentBase
+@using DocumentManagementSystem.Client.Services
+@using DocumentManagementSystem.Client.Models
+@using MudBlazor
+@inject ILocalStorageService LocalStorage
+@inject NavigationManager Navigation
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IDialogService DialogService
+
+<MudThemeProvider @bind-IsDarkMode="_isDarkMode" />
+<MudPopoverProvider />
+
+<MudLayout>
+    <MudAppBar Elevation="1" Class="d-flex align-center">
+        <MudText Typo="Typo.h5" Class="ml-2 font-weight-bold">
+            📄 Sistema de Gestión Documental
+        </MudText>
+        <MudSpacer />
+        
+        @if (_isAuthenticated)
+        {
+            <MudChip Icon="@Icons.Material.Filled.Person" 
+                     Class="mr-2"
+                     Color="Color.Primary">
+                @_username
+            </MudChip>
+            
+            <MudButton Variant="Variant.Text" 
+                       Color="Color.Error" 
+                       StartIcon="@Icons.Material.Filled.Logout"
+                       OnClick="HandleLogoutAsync"
+                       Class="mr-2">
+                Cerrar Sesión
+            </MudButton>
+        }
+        
+        <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                       OnClick="ToggleDarkMode"
+                       Color="Color.Default"
+                       Edge="Edge.End" />
+    </MudAppBar>
+    
+    <MudDrawer @bind-Open="_drawerOpen" 
+               ClipMode="DrawerClipMode.Always" 
+               Elevation="2"
+               Variant="DrawerVariant.Responsive">
+        <NavMenu IsAuthenticated="_isAuthenticated" />
+    </MudDrawer>
+    
+    <MudMainContent>
+        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-4">
+            <CascadingAuthenticationState>
+                <AuthorizeView>
+                    <Authorized>
+                        @Body
+                    </Authorized>
+                    <NotAuthorized>
+                        <MudAlert Severity="Severity.Warning" 
+                                  Variant="Variant.Filled"
+                                  Class="mb-4">
+                            <MudText>No está autorizado para ver esta página.</MudText>
+                            <MudLink Href="/login" 
+                                     Underline="Underline.Always"
+                                     Class="ml-2"
+                                     Color="Color.Inherit">
+                                Iniciar sesión
+                            </MudLink>
+                        </MudAlert>
+                    </NotAuthorized>
+                </AuthorizeView>
+            </CascadingAuthenticationState>
+        </MudContainer>
+    </MudMainContent>
+</MudLayout>
+
+@code {
+    private bool _drawerOpen = true;
+    private bool _isDarkMode = false;
+    private bool _isAuthenticated = false;
+    private string _username = string.Empty;
+    private string? _userId;
+    
+    protected override async Task OnInitializedAsync()
+    {
+        await CheckAuthenticationStateAsync();
+        
+        // Subscribe to authentication state changes
+        AuthStateProvider.AuthenticationStateChanged += OnAuthenticationStateChanged;
+    }
+    
+    private async void OnAuthenticationStateChanged(Task<AuthenticationState> task)
+    {
+        await CheckAuthenticationStateAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+    
+    private async Task CheckAuthenticationStateAsync()
+    {
+        try
+        {
+            var token = await LocalStorage.GetItemAsync<string>("authToken");
+            var storedUsername = await LocalStorage.GetItemAsync<string>("username");
+            var storedUserId = await LocalStorage.GetItemAsync<string>("userId");
+            var expiresAtStr = await LocalStorage.GetItemAsync<string>("expiresAt");
+            
+            if (!string.IsNullOrEmpty(token) && !string.IsNullOrEmpty(storedUsername))
+            {
+                // Check if token is expired
+                if (!string.IsNullOrEmpty(expiresAtStr) && DateTime.TryParse(expiresAtStr, out var expiresAt))
+                {
+                    if (expiresAt > DateTime.UtcNow)
+                    {
+                        _isAuthenticated = true;
+                        _username = storedUsername;
+                        _userId = storedUserId;
+                    }
+                    else
+                    {
+                        // Token expired, clear session
+                        await ClearSessionAsync();
+                    }
+                }
+                else
+                {
+                    // No expiry found, assume authenticated
+                    _isAuthenticated = true;
+                    _username = storedUsername;
+                    _userId = storedUserId;
+                }
+            }
+            else
+            {
+                _isAuthenticated = false;
+                _username = string.Empty;
+                _userId = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Error checking authentication state: {ex.Message}");
+            _isAuthenticated = false;
+            _username = string.Empty;
+            _userId = null;
+        }
+    }
+    
+    private async Task HandleLogoutAsync()
+    {
+        var parameters = new DialogParameters<ConfirmDialog>
+        {
+            { x => x.ContentText, "¿Está seguro que desea cerrar sesión?" }
+        };
+        
+        var options = new DialogOptions
+        {
+            CloseOnEscapeKey = true,
+            MaxWidth = MaxWidth.Small,
+            Position = DialogPosition.Center
+        };
+        
+        var dialog = await DialogService.ShowAsync<ConfirmDialog>("Confirmar Cierre de Sesión", parameters, options);
+        var result = await dialog.Result;
+        
+        if (result is { Canceled: false })
+        {
+            await ClearSessionAsync();
+            Navigation.NavigateTo("/login", forceLoad: true);
+        }
+    }
+    
+    private async Task ClearSessionAsync()
+    {
+        await LocalStorage.RemoveItemAsync("authToken");
+        await LocalStorage.RemoveItemAsync("username");
+        await LocalStorage.RemoveItemAsync("userId");
+        await LocalStorage.RemoveItemAsync("expiresAt");
+        
+        _isAuthenticated = false;
+        _username = string.Empty;
+        _userId = null;
+        
+        // Notify authentication state change
+        AuthStateProvider.NotifyAuthenticationStateChanged();
+    }
+    
+    private void ToggleDarkMode()
+    {
+        _isDarkMode = !_isDarkMode;
+    }
+    
+    public void Dispose()
+    {
+        AuthStateProvider.AuthenticationStateChanged -= OnAuthenticationStateChanged;
+    }
+}

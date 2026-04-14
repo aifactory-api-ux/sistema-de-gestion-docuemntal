@@ -1,0 +1,292 @@
+@page "/documents"
+
+@using DocumentManagementSystem.Models
+@using DocumentManagementSystem.Services
+@using Microsoft.AspNetCore.Components
+@using MudBlazor
+
+@inject IDocumentService DocumentService
+@inject ISnackbar Snackbar
+@inject NavigationManager Navigation
+
+<PageTitle>Mis Documentos - Sistema de Gestión Documental</PageTitle>
+
+<MudText Typo="Typo.h4" Class="mb-4">Mis Documentos</MudText>
+
+<MudGrid>
+    <MudItem xs="12" md="8">
+        <MudTextField @bind-Value="SearchText"
+                      Label="Buscar documentos"
+                      Variant="Variant.Outlined"
+                      Adornment="Adornment.Start"
+                      AdornmentIcon="@Icons.Material.Filled.Search"
+                      Immediate="true"
+                      DebounceInterval="300"
+                      OnDebounceIntervalElapsed="OnSearchChanged"
+                      Class="mb-4" />
+    </MudItem>
+    <MudItem xs="12" md="4" Class="d-flex align-center">
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Upload"
+                   OnClick="NavigateToUpload"
+                   FullWidth="true"
+                   Class="mb-4">
+            Subir Documento
+        </MudButton>
+    </MudItem>
+</MudGrid>
+
+<MudPaper Class="pa-4">
+    @if (IsLoading)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+        <MudText Align="Align.Center" Class="py-4">Cargando documentos...</MudText>
+    }
+    else if (FilteredDocuments.Count == 0)
+    {
+        <MudStack AlignItems="AlignItems.Center" Spacing="2" Class="py-8">
+            <MudIcon Icon="@Icons.Material.Filled.FolderOpen" Size="Size.Large" Color="Color.Default" />
+            <MudText Typo="Typo.h6">No hay documentos</MudText>
+            <MudText Color="Color.Secondary">
+                @if (string.IsNullOrWhiteSpace(SearchText))
+                {
+                    <text>No has subido ningún documento todavía.</text>
+                }
+                else
+                {
+                    <text>No se encontraron documentos que coincidan con "@SearchText"</text>
+                }
+            </MudText>
+            <MudButton Variant="Variant.Outlined"
+                       Color="Color.Primary"
+                       StartIcon="@Icons.Material.Filled.Upload"
+                       OnClick="NavigateToUpload"
+                       Class="mt-2">
+                Subir tu primer documento
+            </MudButton>
+        </MudStack>
+    }
+    else
+    {
+        <MudTable Items="@FilteredDocuments"
+                  Hover="true"
+                  Striped="true"
+                  Breakpoint="Breakpoint.Sm"
+                  Loading="IsLoading"
+                  LoadingProgressColor="Color.Primary">
+            <HeaderContent>
+                <MudTh>Título</MudTh>
+                <MudTh>Categoría</MudTh>
+                <MudTh>Versión</MudTh>
+                <MudTh>Fecha de Carga</MudTh>
+                <MudTh>Acciones</MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Título">
+                    <MudLink Href=$"/documents/{@context.DocumentId}">
+                        @context.Title
+                    </MudLink>
+                </MudTd>
+                <MudTd DataLabel="Categoría">
+                    @if (!string.IsNullOrWhiteSpace(context.Category))
+                    {
+                        <MudChip Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">
+                            @context.Category
+                        </MudChip>
+                    }
+                    else
+                    {
+                        <MudText Color="Color.Disabled">Sin categoría</MudText>
+                    }
+                </MudTd>
+                <MudTd DataLabel="Versión">
+                    <MudBadge Content="@context.Version" Color="Color.Primary" Overlap="false" />
+                </MudTd>
+                <MudTd DataLabel="Fecha de Carga">
+                    <MudText>
+                        <MudTooltip Text="@context.UploadedAt.ToString("yyyy-MM-dd HH:mm:ss")">
+                            @context.UploadedAt.ToString("dd/MM/yyyy HH:mm")
+                        </MudTooltip>
+                    </MudText>
+                </MudTd>
+                <MudTd DataLabel="Acciones">
+                    <MudMenu Icon="@Icons.Material.Filled.MoreVert" Size="Size.Small">
+                        <MudMenuItem Icon="@Icons.Material.Filled.Visibility"
+                                     OnClick="() => NavigateToDetail(context.DocumentId)">
+                            Ver Detalles
+                        </MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.Download"
+                                     OnClick="() => DownloadDocument(context.DocumentId)">
+                            Descargar
+                        </MudMenuItem>
+                        <MudMenuItem Icon="@Icons.Material.Filled.History"
+                                     OnClick="() => NavigateToVersions(context.DocumentId)">
+                            Historial de Versiones
+                        </MudMenuItem>
+                        <MudDivider />
+                        <MudMenuItem Icon="@Icons.Material.Filled.Delete"
+                                     Color="Color.Error"
+                                     OnClick="() => ShowDeleteConfirmation(context)">
+                            Eliminar
+                        </MudMenuItem>
+                    </MudMenu>
+                </MudTd>
+            </RowTemplate>
+            <NoRecordsContent>
+                <MudText>No se encontraron documentos</MudText>
+            </NoRecordsContent>
+            <LoadingContent>
+                <MudText>Cargando documentos...</MudText>
+            </LoadingContent>
+        </MudTable>
+    }
+</MudPaper>
+
+<MudDialog @bind-IsVisible="DeleteDialogVisible" DisableBackdropClick="true">
+    <DialogContent>
+        <MudText Typo="Typo.h6">Confirmar Eliminación</MudText>
+        <MudText Class="mt-2">
+            ¿Estás seguro de que deseas eliminar el documento <strong>@DocumentToDelete?.Title</strong>?
+            Esta acción no se puede deshacer.
+        </MudText>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="CancelDelete" Color="Color.Default" Variant="Variant.Text">Cancelar</MudButton>
+        <MudButton OnClick="ConfirmDelete" Color="Color.Error" Variant="Variant.Filled">Eliminar</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private List<DocumentListItem> Documents { get; set; } = new();
+    private List<DocumentListItem> FilteredDocuments { get; set; } = new();
+    private bool IsLoading { get; set; } = true;
+    private string SearchText { get; set; } = string.Empty;
+    private bool DeleteDialogVisible { get; set; }
+    private DocumentListItem? DocumentToDelete { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDocumentsAsync();
+    }
+
+    private async Task LoadDocumentsAsync()
+    {
+        try
+        {
+            IsLoading = true;
+            Documents = await DocumentService.GetDocumentsAsync();
+            FilterDocuments();
+            Snackbar.Add($"Se cargaron {Documents.Count} documentos", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al cargar documentos: {ex.Message}", Severity.Error);
+            Documents = new List<DocumentListItem>();
+            FilteredDocuments = new List<DocumentListItem>();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void FilterDocuments()
+    {
+        if (string.IsNullOrWhiteSpace(SearchText))
+        {
+            FilteredDocuments = Documents.ToList();
+        }
+        else
+        {
+            var searchLower = SearchText.ToLowerInvariant();
+            FilteredDocuments = Documents
+                .Where(d => d.Title.Contains(searchLower, StringComparison.OrdinalIgnoreCase) ||
+                           (!string.IsNullOrWhiteSpace(d.Category) && 
+                            d.Category.Contains(searchLower, StringComparison.OrdinalIgnoreCase)))
+                .ToList();
+        }
+    }
+
+    private void OnSearchChanged()
+    {
+        FilterDocuments();
+    }
+
+    private void NavigateToUpload()
+    {
+        Navigation.NavigateTo("/documents/upload");
+    }
+
+    private void NavigateToDetail(string documentId)
+    {
+        Navigation.NavigateTo($"/documents/{documentId}");
+    }
+
+    private void NavigateToVersions(string documentId)
+    {
+        Navigation.NavigateTo($"/documents/{documentId}/versions");
+    }
+
+    private async Task DownloadDocument(string documentId)
+    {
+        try
+        {
+            var blobUrl = await DocumentService.GetDocumentDownloadUrlAsync(documentId);
+            if (!string.IsNullOrEmpty(blobUrl))
+            {
+                var url = $"{Navigation.BaseUri}api/documents/{documentId}/download";
+                Navigation.NavigateTo(url, true);
+            }
+            else
+            {
+                Snackbar.Add("No se pudo obtener la URL de descarga", Severity.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al descargar: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void ShowDeleteConfirmation(DocumentListItem document)
+    {
+        DocumentToDelete = document;
+        DeleteDialogVisible = true;
+    }
+
+    private void CancelDelete()
+    {
+        DeleteDialogVisible = false;
+        DocumentToDelete = null;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (DocumentToDelete == null) return;
+
+        try
+        {
+            var result = await DocumentService.DeleteDocumentAsync(DocumentToDelete.DocumentId);
+            if (result)
+            {
+                Snackbar.Add("Documento eliminado exitosamente", Severity.Success);
+                Documents.Remove(DocumentToDelete);
+                FilterDocuments();
+            }
+            else
+            {
+                Snackbar.Add("No se pudo eliminar el documento", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Error al eliminar: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            DeleteDialogVisible = false;
+            DocumentToDelete = null;
+        }
+    }
+}

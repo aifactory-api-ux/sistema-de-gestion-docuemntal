@@ -1,0 +1,50 @@
+@*=
+    DocumentManagementSystem.Client
+    *@
+@using DocumentManagementSystem.Client.Services
+@using DocumentManagementSystem.Client.Components
+@using Microsoft.AspNetCore.Components.Authorization
+@using MudBlazor
+@implements IAsyncDisposable
+<CascadingAuthenticationState>
+    <MudThemeProvider @bind-IsDarkMode="_isDarkMode" />
+    <MudPopoverProvider />
+    <MudDialogProvider />
+    <MudSnackbarProvider />
+    <Router AppAssembly="typeof(Program).Assembly" AdditionalAssemblies="new[] { typeof(Login).Assembly }">
+        <Found Context="routeData">
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(MainLayout)">
+                <NotAuthorized>
+                    <RedirectToLogin />
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        </Found>
+        <NotFound>
+            <PageTitle>404 - No Encontrado</PageTitle>
+            <LayoutView Layout="typeof(MainLayout)">
+                <div class="d-flex flex-column align-center justify-center" style="height: 100vh;">
+                    <MudText Typo="Typo.h1" Color="Color.Error" Class="mb-4">404</MudText>
+                    <MudText Typo="Typo.h5" Class="mb-2">Página No Encontrada</MudText>
+                    <MudText Typo="Typo.body1" Color="Color.Default" Class="mb-4">
+                        La página que buscas no existe o ha sido movida.
+                    </MudText>
+                    <MudButton Variant="Variant.Filled" 
+                              Color="Color.Primary" 
+                              Href="/login">
+                        Volver al Login
+                    </MudButton>
+                </div>
+            </LayoutView>
+        </NotFound>
+    </Router>
+</CascadingAuthenticationState>
+
+@code {
+    private bool _isDarkMode = false;
+    
+    public async ValueTask DisposeAsync()
+    {
+        GC.SuppressFinalize(this);
+        await ValueTask.CompletedTask;
+    }
+}

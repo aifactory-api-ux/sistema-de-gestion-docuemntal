@@ -1,0 +1,114 @@
+version: '3.8'
+
+services:
+  # Oracle Database
+  oracle-db:
+    image: container-registry.oracle.com/database/express:21.3.0-xe
+    container_name: sgd-oracle-db
+    environment:
+      ORACLE_PWD: ${ORACLE_PASSWORD:-OraclePass123}
+      ORACLE_CHARACTER: AL32UTF8
+    ports:
+      - "1521:1521"
+    volumes:
+      - oracle-data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo 'SELECT 1 FROM DUAL;' | sqlplus -s system/$$ORACLE_PWD@//localhost:1521/XEPDB1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
+    networks:
+      - sgd-network
+    restart: unless-stopped
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: sgd-redis
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sgd-network
+    restart: unless-stopped
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: sgd-backend
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      ASPNETCORE_URLS: http://+:5000
+      ConnectionStrings__OracleConnection: "Data Source=(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=oracle-db)(PORT=1521))(CONNECT_DATA=(SERVICE_NAME=XEPDB1)));User Id=system;Password=${ORACLE_PASSWORD:-OraclePass123};"
+      Redis__ConnectionString: "redis:6379"
+      AzureBlobStorage__ConnectionString: ${AZURE_BLOB_CONNECTION_STRING:-DefaultEndpointsProtocol=https;AccountName=placeholder;AccountKey=placeholder;EndpointSuffix=core.windows.net}
+      AzureBlobStorage__ContainerName: ${AZURE_BLOB_CONTAINER_NAME:-documents}
+      AzureBlobStorage__AccountName: ${AZURE_STORAGE_ACCOUNT_NAME:-placeholder}
+      Jwt__Key: ${JWT_KEY:-YourSuperSecretKeyThatIsAtLeast32CharactersLong!}
+      Jwt__Issuer: ${JWT_ISSUER:-DocumentManagementSystem}
+      Jwt__Audience: ${JWT_AUDIENCE:-DocumentManagementSystemClient}
+      Jwt__ExpiryMinutes: ${JWT_EXPIRATION_MINUTES:-60}
+      Encryption__Key: ${ENCRYPTION_KEY:-base64encoded32byteskeyhere12345678}
+      Encryption__KeyId: ${ENCRYPTION_KEY_ID:-default-key-id}
+      Cors__AllowedOrigins: ${CORS_ALLOWED_ORIGINS:-*}
+      API_URL: http://backend:5000
+    ports:
+      - "5000:5000"
+    depends_on:
+      oracle-db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    networks:
+      - sgd-network
+    restart: unless-stopped
+
+  # Frontend Web UI
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: sgd-frontend
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Development}
+      API_URL: http://backend:5000
+      FrontendUrl: http://localhost:5173
+    ports:
+      - "5173:5173"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5173"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+      start_period: 20s
+    networks:
+      - sgd-network
+    restart: unless-stopped
+
+networks:
+  sgd-network:
+    driver: bridge
+
+volumes:
+  oracle-data:
+  redis-data:
+
